@@ -1,0 +1,455 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8">
+<title>Генератор деревьев</title>
+<meta name="claude:search" content="Процедурный 3D-генератор деревьев на Three.js в духе SpeedTree. Двенадцать пород (дуб, берёза, клён, ива, сакура, тополь, сосна, ель, кипарис, пальма, акация, баобаб), ползунки формы ствола, ветвей и листвы, времена года, ветер, время суток, бюджет полигонов, уровни LOD и билборды, роща до 1500 деревьев, экспорт GLB и PNG. Большая 3D-сцена и панель настроек сбоку. Procedural tree generator.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Onest:wght@400;500;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#131a14);--ink:light-dark(#142018,#eaf0e6);--soft:light-dark(#56635a,#a3b0a4);--line:light-dark(#d9dfd6,#2c382e);--fill:light-dark(#edf1e9,#1f2a21);--acc:light-dark(#b8441a,#f08a56);--on:light-dark(#fff,#1a0d06)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.4 Onest,system-ui,sans-serif;display:grid;grid-template-columns:minmax(0,1fr) 340px;overflow:hidden}
+#view{position:relative;height:100%;overflow:hidden;background:#cfe2ea}
+#view canvas{display:block;touch-action:none}
+#msg{position:absolute;inset:0;display:grid;place-items:center;color:#142018;font-size:18px;padding:24px;text-align:center}
+#stats{position:absolute;left:16px;bottom:14px;color:#fff;font-size:13px;text-shadow:0 1px 3px #000a;pointer-events:none}
+#tools{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;right:12px}
+#tools button{background:#fffffff0;color:#142018;border-color:transparent}
+#tools button[aria-pressed=true]{background:#142018;color:#fff}
+aside{height:100%;overflow-y:auto;border-left:1px solid var(--line);padding:16px 18px 28px}
+header{display:flex;align-items:center;gap:8px;margin-bottom:12px}
+h1{font-size:22px;line-height:1.1;margin:0;flex:1;font-weight:700}
+h2{font-size:15px;font-weight:700;margin:22px 0 8px}
+button{font:500 14px Onest,system-ui,sans-serif;color:var(--ink);background:var(--fill);border:1px solid transparent;border-radius:8px;min-height:40px;padding:0 12px;cursor:pointer}
+button:hover{border-color:var(--soft)}button:disabled{opacity:.4;cursor:default}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.main{background:var(--acc);color:var(--on)}
+#kinds{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+#kinds button{padding:0 0 6px;font-size:13px;overflow:hidden;background:var(--fill)}
+#kinds canvas{display:block;width:100%;aspect-ratio:1;margin-bottom:4px;background:#cfe0e2}
+#kinds [aria-pressed=true],.seg [aria-pressed=true]{background:var(--acc);color:var(--on)}
+.seg,.row{display:flex;gap:6px}.seg button,.row button{flex:1;padding:0 4px}
+.row{margin-top:8px}
+label{display:grid;grid-template-columns:1fr auto;column-gap:8px;padding:5px 0}
+label output{color:var(--soft);font-variant-numeric:tabular-nums}
+input[type=range]{grid-column:1/-1;width:100%;height:24px;margin:0;accent-color:var(--acc)}
+input[type=color]{width:56px;height:34px;padding:2px;border:1px solid var(--line);border-radius:8px;background:none}
+input[type=number],textarea{font:16px Onest,system-ui,sans-serif;color:var(--ink);background:var(--fill);border:1px solid var(--line);border-radius:8px;padding:8px 10px;width:100%}
+textarea{height:120px;font-size:13px;font-family:ui-monospace,monospace}
+summary{cursor:pointer;font-weight:700;padding:10px 0}
+#lods button{font-size:13px;padding:0 2px;flex:1 1 auto}#lodinfo{margin:8px 0 4px;font-size:13px;color:var(--soft);font-variant-numeric:tabular-nums}
+#note{min-height:20px;font-size:13px;color:var(--soft);margin:8px 0 0}
+@media(max-width:640px){body{grid-template-columns:minmax(0,1fr);grid-template-rows:52% 48%}aside{border-left:0;border-top:1px solid var(--line);height:auto}#kinds{display:flex;overflow-x:auto}#kinds button{flex:0 0 76px}button{min-height:44px}}
+</style>
+<script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
+</head><body>
+<div id="view"><div id="msg">Выращиваю первое дерево…</div>
+<div id="tools"><button id="tGrove" aria-pressed="false">Роща</button><button id="tSpin" aria-pressed="false">Вращение</button><button id="tWire" aria-pressed="false">Сетка</button><button id="tMan" aria-pressed="false">Человек 1,8 м</button><button id="tFit">Вид целиком</button></div>
+<div id="stats"></div></div>
+<aside>
+<header><h1>Генератор деревьев</h1></header>
+<div id="kinds"></div>
+<div class="row"><button class="main" id="bNew">Вырастить другое</button></div>
+<div class="row"><button id="bUndo">Отменить</button><button id="bRedo">Вернуть</button><button id="bReset">Сбросить</button></div>
+<h2>Время года</h2><div class="seg" id="seasons"></div>
+<div id="sliders"></div>
+<h2>Экспорт</h2>
+<div class="row" id="saves"><button id="bGlb">Модель и LOD (zip)</button><button id="bPng">Снимок PNG</button></div>
+<p id="note" role="status"></p>
+<details><summary>Параметры в виде текста</summary><textarea id="json" spellcheck="false" aria-label="Параметры JSON"></textarea><div class="row"><button id="bCopy">Скопировать</button><button id="bApply">Применить</button></div></details>
+</aside>
+<script type="module">
+const $=i=>document.getElementById(i);
+try{
+const THREE=await import('three');
+const {OrbitControls}=await import('three/addons/controls/OrbitControls.js');
+const V=(x=0,y=0,z=0)=>new THREE.Vector3(x,y,z), UP=V(0,1,0), {PI,sin,cos,min,max,abs,floor,round,pow}=Math;
+const lerp=(a,b,t)=>a+(b-a)*t, clamp=(x,a,b)=>min(b,max(a,x)), GOLD=2.39996,ceilN=Math.ceil;
+const rng=a=>()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296};
+
+/* ───── Породы ─────
+ h высота, r радиус ствола, k форма сужения, clear начало кроны, spread длина ветвей от высоты,
+ n число ветвей по уровням, ang угол внизу/вверху кроны, len длина уровней 2+, grav изгиб вверх(+)/вниз(−), wig извилистость */
+const K={
+oak:{name:'Дуб',h:14,r:.52,k:.75,curve:.5,clear:.2,spread:.5,shape:'round',n:[20,9,5],ang:[82,25],a2:50,len:[.45,.42],grav:[0,.45,.2,.1],wig:[.1,.2,.26,.3],thick:.036,leaf:'oak',ls:.72,ln:7,bark:'oak',flare:.8,col:{spring:'#8fb04a',summer:'#5d8534',autumn:'#b5702a'}},
+birch:{name:'Берёза',h:16,r:.2,k:.85,curve:.35,clear:.24,spread:.3,shape:'egg',n:[42,9,5],ang:[58,28],a2:45,len:[.42,.5],grav:[.1,.1,-.9,-2],wig:[.05,.1,.16,.2],thick:.016,leaf:'birch',ls:.46,ln:7,bark:'birch',flare:.35,col:{spring:'#a5c455',summer:'#7da343',autumn:'#e0b02e'}},
+maple:{name:'Клён',h:13,r:.36,k:.8,curve:.3,clear:.2,spread:.42,shape:'round',n:[24,9,5],ang:[72,22],a2:48,len:[.42,.42],grav:[0,.5,.2,0],wig:[.06,.12,.18,.2],thick:.026,leaf:'maple',ls:.68,ln:7,bark:'grey',flare:.5,season:'autumn',col:{spring:'#a9bf4e',summer:'#5f8f38',autumn:'#d2521f'}},
+willow:{name:'Ива',h:11,r:.46,k:.8,curve:.5,clear:.25,spread:.45,shape:'umbrella',n:[24,20],ang:[62,22],a2:60,len:[.85],grav:[0,-.35,-6],wig:[.12,.14,.06],thick:.03,leaf:'willow',ls:.75,ln:15,bark:'oak',flare:.7,col:{spring:'#b9cc62',summer:'#8fa850',autumn:'#d3b545'}},
+sakura:{name:'Сакура',h:7,r:.26,k:.7,curve:.9,clear:.2,spread:.62,shape:'umbrella',n:[14,9,5],ang:[70,35],a2:45,len:[.5,.42],grav:[0,.1,-.1,-.2],wig:[.16,.2,.22,.25],thick:.03,leaf:'blossom',ls:.52,ln:6,bark:'cherry',flare:.5,season:'spring',col:{spring:'#f6b9cb',summer:'#5f8a3c',autumn:'#c8602c'}},
+poplar:{name:'Тополь',h:22,r:.38,k:.9,curve:.15,clear:.07,spread:.2,shape:'column',n:[70,7,3],ang:[32,14],a2:30,len:[.4,.45],grav:[.2,1.1,.8,.5],wig:[.04,.08,.12,.15],thick:.018,leaf:'birch',ls:.72,ln:5,bark:'grey',flare:.5,col:{spring:'#96b34a',summer:'#5f8537',autumn:'#dba92c'}},
+pine:{name:'Сосна',h:20,r:.34,k:.8,curve:.35,clear:.52,spread:.24,shape:'round',n:[26,8,5],ang:[95,35],a2:50,len:[.45,.4],grav:[0,.5,.6,.8],wig:[.05,.16,.2,.2],thick:.026,leaf:'pine',ls:.62,ln:4,bark:'pine',flare:.3,ever:1,col:{summer:'#4f7448'}},
+spruce:{name:'Ель',h:19,r:.3,k:1,curve:.05,clear:.04,spread:.26,shape:'cone',n:[110,11],ang:[106,48],a2:55,len:[.42],grav:[.3,.45,-.25],wig:[.015,.05,.07],thick:.016,flat:1,whorl:6,leaf:'spruce',ls:.8,ln:4,l1:9,bark:'spruce',flare:.4,ever:1,col:{summer:'#3f6a4a'}},
+cypress:{name:'Кипарис',h:15,r:.24,k:.9,curve:.06,clear:.03,spread:.12,shape:'column',n:[130,7],ang:[34,12],a2:30,len:[.5],grav:[.2,1.4,1],wig:[.02,.06,.08],thick:.018,leaf:'cypress',ls:.72,ln:5,l1:3,bark:'grey',flare:.4,ever:1,col:{summer:'#3e6238'}},
+palm:{name:'Пальма',h:11,r:.2,k:.22,curve:.45,clear:.9,spread:.34,shape:'round',n:[34],ang:[110,8],a2:0,len:[],grav:[.35],wig:[.03],thick:.02,leaf:'palm',ls:1,ln:1,bark:'palm',flare:.6,ever:1,col:{summer:'#6f9440'}},
+acacia:{name:'Акация',h:9,r:.28,k:.7,curve:.8,clear:.34,spread:.68,shape:'flat',n:[13,10,6],ang:[52,40],a2:48,len:[.42,.42],grav:[0,-.1,0,0],wig:[.14,.16,.2,.2],thick:.025,ceil:.84,leaf:'acacia',ls:.62,ln:6,bark:'oak',flare:.4,col:{spring:'#93aa50',summer:'#768f42',autumn:'#a99a48'}},
+baobab:{name:'Баобаб',h:15,r:1.55,k:.3,curve:.12,clear:.76,spread:.46,shape:'flat',n:[17,8,4],ang:[78,28],a2:50,len:[.42,.42],grav:[0,.35,.2,0],wig:[.02,.22,.26,.28],thick:.055,leaf:'oak',ls:.62,ln:4,bark:'baobab',flare:.28,col:{spring:'#95ad4c',summer:'#6d8c3a',autumn:'#a98a3c'}}};
+const SHAPE={round:u=>.35+.65*sin(PI*pow(1-u,1.15)*.88+.12),egg:u=>.25+.75*sin(PI*(pow(1-u,1.7)*.93+.07)),cone:u=>.05+.95*(1-u),column:u=>.4+.6*sin(PI*pow(1-u,1.3)),umbrella:u=>1-.35*u,flat:u=>1-.3*u};
+
+/* ───── Текстуры ───── */
+const seedN=rng(77),NT=Float32Array.from({length:4096},seedN);
+const vnoise=(x,y,px,py)=>{const i=floor(x),j=floor(y),f=x-i,g=y-j,s=f*f*(3-2*f),t=g*g*(3-2*g),m=(a,b)=>NT[(((a%px+px)%px)*37+((b%py+py)%py)*101+px*7)&4095];
+ return lerp(lerp(m(i,j),m(i+1,j),s),lerp(m(i,j+1),m(i+1,j+1),s),t)};
+const fbm=(u,v,a,b)=>vnoise(u*a,v*b,a,b)*.55+vnoise(u*a*2,v*b*2,a*2,b*2)*.28+vnoise(u*a*4,v*b*4,a*4,b*4)*.17;
+const ridge=(u,v,a,b)=>1-abs(2*vnoise(u*a,v*b,a,b)-1);
+const BARK={
+oak:['#33281f','#8b7862',(u,v)=>{const w=fbm(u,v,4,4)*.16;return clamp(1-pow(ridge(u+w,v,11,3),2.2)*.75-pow(ridge(u+w,v+w,20,8),3)*.3+fbm(u,v,24,24)*.25-.1,0,1)},3],
+grey:['#4a453d','#99907f',(u,v)=>{const w=fbm(u,v,4,4)*.1;return clamp(1-pow(ridge(u+w,v,14,3),3)*.6+fbm(u,v,24,24)*.3-.15,0,1)},2],
+spruce:['#3a2c24','#7d6757',(u,v)=>clamp(fbm(u,v,14,16)*1.5-.25,0,1),2],
+pine:['#3d2418','#b8703f',(u,v)=>{const w=fbm(u,v,5,5)*.15;return clamp(1-pow(ridge(u+w,v+w,6,5),4)*.9-pow(ridge(u,v+w,12,9),5)*.4+fbm(u,v,30,30)*.3-.15,0,1)},3],
+birch:['#26221f','#ece8df',(u,v)=>{const l=vnoise(u*5,v*46,5,46),p=fbm(u,v,3,4);return clamp((l>.8?.2:.93)-(p>.68?(p-.68)*7:0)+fbm(u,v,20,40)*.12-.06,0,1)},.8],
+cherry:['#3a2622','#8a665a',(u,v)=>clamp((vnoise(u*4,v*40,4,40)>.78?.95:.45)+fbm(u,v,12,20)*.4-.2,0,1),1.2],
+palm:['#53442f','#a99a7d',(u,v)=>{const s=(v*14+fbm(u,v,4,4)*.5)%1;return clamp(.25+s*.6+fbm(u,v,30,20)*.35-.17,0,1)},2.5],
+baobab:['#6a5a50','#b3a294',(u,v)=>clamp(fbm(u,v,6,9)*.9+fbm(u,v,24,30)*.4-.12,0,1),1.6]};
+const maxAniso={v:4};
+function dataTex(d,w,h,srgb){const t=new THREE.DataTexture(d,w,h,THREE.RGBAFormat);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.magFilter=THREE.LinearFilter;t.minFilter=THREE.LinearMipmapLinearFilter;t.generateMipmaps=true;t.anisotropy=maxAniso.v;if(srgb)t.colorSpace=THREE.SRGBColorSpace;t.needsUpdate=true;return t}
+function barkTex(type){const [a,b,f,st]=BARK[type],W=256,H=512,h=new Float32Array(W*H),rgb=x=>[1,3,5].map(i=>parseInt(x.slice(i,i+2),16)),A=rgb(a),C=rgb(b);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++)h[y*W+x]=f(x/W,y/H);
+ const c=new Uint8Array(W*H*4),n=new Uint8Array(W*H*4);
+ for(let y=0;y<H;y++)for(let x=0;x<W;x++){const i=y*W+x,v=h[i],dx=(h[y*W+(x+1)%W]-h[y*W+(x+W-1)%W])*st,dy=(h[(y+1)%H*W+x]-h[(y+H-1)%H*W+x])*st,l=1/Math.hypot(dx,dy,1);
+  for(let k=0;k<3;k++)c[i*4+k]=lerp(A[k],C[k],v);c[i*4+3]=n[i*4+3]=255;n[i*4]=(-dx*l*.5+.5)*255;n[i*4+1]=(-dy*l*.5+.5)*255;n[i*4+2]=(l*.5+.5)*255}
+ return[dataTex(c,W,H,1),dataTex(n,W,H)]}
+/* веточка с листьями: растёт снизу вверх, оттенки серого, цвет даёт вершина */
+function leafTex(type){const S=512,cv=document.createElement('canvas');cv.width=cv.height=S;const g=cv.getContext('2d',{willReadFrequently:true}),R=rng(5),grey=l=>`rgb(${l},${l},${l})`;
+ const line=(x,y,X,Y,w,c)=>{g.strokeStyle=c;g.lineWidth=w;g.beginPath();g.moveTo(x,y);g.lineTo(X,Y);g.stroke()};
+ g.lineCap='round';
+ const shapes={
+  oak(l){g.moveTo(0,0);const n=4;for(const s of[1,-1]){for(let i=0;i<n;i++){const a=s>0?i:n-1-i,y0=-(a+(s>0?.15:.85))/n*l,y1=-(a+(s>0?.85:.15))/n*l,w=l*[.17,.25,.31,.22][a];g.bezierCurveTo(s*w*1.25,y0,s*w*1.25,y1,s*l*.09,y1-(s>0?.03:-.03)*l)}if(s>0)g.quadraticCurveTo(0,-l*1.12,-l*.09,-l*.95)}},
+  birch(l){g.moveTo(0,0);g.bezierCurveTo(l*.5,-l*.15,l*.36,-l*.6,0,-l);g.bezierCurveTo(-l*.36,-l*.6,-l*.5,-l*.15,0,0)},
+  willow(l){g.moveTo(0,0);g.quadraticCurveTo(l*.15,-l*.45,0,-l);g.quadraticCurveTo(-l*.15,-l*.45,0,0)},
+  maple(l){const p=[[0,0],[.14,-.2],[.42,-.12],[.36,-.27],[.56,-.42],[.44,-.47],[.47,-.66],[.24,-.56],[.2,-.62],[.2,-.82],[.1,-.78],[0,-1]];p.forEach(q=>g.lineTo(q[0]*l,q[1]*l));p.slice(1,-1).reverse().forEach(q=>g.lineTo(-q[0]*l,q[1]*l))}};
+ const leaf=(x,y,a,l,sh)=>{g.save();g.translate(x,y);g.rotate(a);g.beginPath();shapes[sh](l);g.closePath();const b=140+R()*110,q=g.createLinearGradient(-l*.3,0,l*.3,0);q.addColorStop(0,grey(b*.86));q.addColorStop(.5,grey(b));q.addColorStop(1,grey(min(255,b*1.05)));g.fillStyle=q;g.fill();g.lineWidth=1.5;g.strokeStyle='#0003';g.stroke();line(0,0,0,-l*.9,2,'#fff7');for(let i=1;i<5;i++)for(const s of[1,-1])line(0,-l*i*.17,s*l*.16,-l*(i*.17+.12),1,'#0002');g.restore()};
+ const twig=(n,l,sh,sp)=>{line(256,512,256,190,6,grey(110));for(let i=0;i<n;i++){const t=i/(n-1),s=i%2?1:-1,y=470-t*290;leaf(256,y,s*lerp(sp,.25,t)+(R()-.5)*.4,l*(.8+R()*.35),sh)}leaf(256,200,(R()-.5)*.3,l,sh)};
+ /* ветка с боковыми побегами: много мелких листьев на одной карте вместо лишних полигонов */
+ const bough=(l,sh,m)=>{line(256,512,256,110,7,grey(110));const tw=[];for(let i=0;i<7;i++){const s=i%2?1:-1,t=i/6;tw.push([256,455-t*300,s*lerp(1.35,.5,t),lerp(235,150,t)*(.8+R()*.3)])}tw.push([256,190,0,120]);
+  for(const[x,y,a,L]of tw){line(x,y,x+sin(a)*L,y-cos(a)*L,4,grey(115));for(let j=0;j<m;j++){const t=(j+.6)/m,q=j%2?1:-1;leaf(x+sin(a)*L*t,y-cos(a)*L*t,a+q*lerp(1.25,.4,t)+(R()-.5)*.5,l*(.8+R()*.4),sh)}leaf(x+sin(a)*L*.95,y-cos(a)*L*.95,a+(R()-.5)*.3,l,sh)}};
+ if(type=='oak')bough(88,'oak',4);
+ if(type=='maple')bough(98,'maple',4);
+ if(type=='birch')bough(64,'birch',5);
+ if(type=='willow')twig(17,215,'willow',.85);
+ if(type=='blossom'){line(256,512,256,120,6,grey(120));for(let i=0;i<30;i++){const x=256+(R()-.5)*390,y=70+R()*360,r=36+R()*18,b=215+R()*40,a0=R()*6;for(let j=0;j<5;j++){const a=a0+j*PI*.4;g.fillStyle=grey(b-j*4);g.beginPath();g.ellipse(x+cos(a)*r*.55,y+sin(a)*r*.55,r*.55,r*.4,a,0,7);g.fill();g.strokeStyle='#0002';g.lineWidth=1.5;g.stroke()}g.fillStyle='rgb(200,120,120)';g.beginPath();g.arc(x,y,r*.17,0,7);g.fill()}}
+ if(type=='acacia')for(let k=0;k<7;k++){const a=(k-3)*.36,L=300+R()*110,X=256,Y=490;for(let i=2;i<17;i++){const t=i/17,x=X+sin(a)*L*t,y=Y-cos(a)*L*t;for(const s of[1,-1]){g.save();g.translate(x,y);g.rotate(a+s*1.15);g.fillStyle=grey(170+R()*80);g.beginPath();g.ellipse(0,-21,7,23*(1.2-t*.6),0,0,7);g.fill();g.restore()}}line(X,Y,X+sin(a)*L,Y-cos(a)*L,3,grey(130))}
+ if(type=='pine')for(let i=0;i<230;i++){const t=R(),a=(R()-.5)*2.7,L=(170+R()*70)*(1-.25*t),y=470-t*190;line(256,y,256+sin(a)*L,y-cos(a)*L,3.4,grey(130+R()*125))}
+ const spray=(x,y,a,L,nl,w)=>{const n=L/3.2;for(let i=0;i<n;i++){const t=i/n,X=x+sin(a)*L*t,Y=y-cos(a)*L*t;for(const s of[1,-1]){const b=a+s*(.85+R()*.3),q=nl*(1.05-t*.55);line(X,Y,X+sin(b)*q,Y-cos(b)*q,w,grey(120+R()*130))}}line(x,y,x+sin(a)*L,y-cos(a)*L,4,grey(105))};
+ if(type=='spruce'){for(let i=0;i<5;i++)for(const s of[1,-1])spray(256,470-i*78,s*(.95-i*.07),225-i*32,34,4.2);spray(256,508,0,480,36,4.2)}
+ if(type=='cypress')for(let i=0;i<13;i++){const s=i%2?1:-1,t=i/13;spray(256,500-t*280,s*lerp(.75,.2,t),235*(1-t*.35),20,8)}
+ if(type=='palm'){for(let i=0;i<58;i++){const t=i/58,y=505-t*470,w=250*pow(sin(PI*clamp(t*.86+.12,0,1)),.55);for(const s of[1,-1]){const a=s*lerp(1.25,.5,t);g.save();g.translate(256,y);g.rotate(a+(R()-.5)*.07);g.fillStyle=grey(150+R()*95);g.beginPath();g.moveTo(-5,0);g.quadraticCurveTo(-5,-w*.5,0,-w);g.quadraticCurveTo(5,-w*.5,5,0);g.fill();g.restore()}}line(256,512,256,40,8,grey(225))}
+ const im=g.getImageData(0,0,S,S).data,o=new Uint8Array(S*S*4);
+ for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=(y*S+x)*4,j=((S-1-y)*S+x)*4,a=im[i+3];for(let k=0;k<3;k++)o[j+k]=a>8?im[i+k]:190;o[j+3]=a}
+ const t=dataTex(o,S,S,1);t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;return t}
+
+/* ───── Рост дерева ───── */
+/* скелет дерева: ветви и места листьев. Он один на все уровни LOD, поэтому силуэт между ними не меняется */
+function grow(p,seed,leafy,color,vary,cap){
+ const R=rng(seed*7919+13),rr=(a,b)=>a+(b-a)*R();
+ const stems=[],fronds=[];
+ const sites=[],H=p.h,cc=V(0,H*lerp(p.clear,1,p.shape=='cone'?.35:.45),0);
+ const perp=d=>{const a=abs(d.y)<.95?UP:V(1,0,0);return V().crossVectors(d,a).normalize()};
+ function path(o,d,len,r,lvl,w0,ph){
+  const n=max(3,round([20,11,7,5][lvl]*(lvl>1&&p.leaf=='willow'?1.5:1))),s=len/n,P=[];d=d.clone();o=o.clone();
+  const wig=p.wig[lvl]*p.wm,gr=(p.grav[lvl]+(lvl?p.droop:0));
+  const bend=lvl?null:V(rr(-1,1),0,rr(-1,1)).normalize(),fr=rr(2,4),f0=rr(0,6);
+  const e=lvl?.12:.05;
+  for(let i=0;i<=n;i++){const t=i/n;P.push({p:o.clone(),d:d.clone(),r:max(.004,r*((1-e)*pow(1-t,p.k)+e)),w:w0+(lvl?t*len*[0,.35,.7,1][lvl]:0),ph});
+   d.x+=rr(-1,1)*wig;d.y+=rr(-1,1)*wig*.6;d.z+=rr(-1,1)*wig;
+   if(bend){const c=sin(t*fr+f0)*p.curve*.11;d.addScaledVector(bend,c)}
+   d.y+=gr/n;
+   if(p.ceil&&o.y>H*p.ceil*.88)d.y*=.45;
+   d.normalize();
+   if(lvl&&o.y+d.y*s<.35){if(i>1)break;d.y=.05;d.normalize()}
+   o.addScaledVector(d,s)}
+  return P}
+ const last=p.n.length;
+ const site=(P,n,t0)=>{n=n*p.dens;n=floor(n)+(R()<n%1?1:0);for(let i=0;i<n;i++)sites.push(at(P,i==n-1?1:lerp(t0,1,(i+R()*.7)/n)))};
+ function limb(o,d,len,r,lvl,w0,ph){
+  const P=path(o,d,len,r,lvl,w0,ph);if(P.length<3)return;
+  stems.push({P,lvl,v:P[0].r*len,lp:rr(0,6)});
+  if(lvl==last)site(P,p.ln,.12);else if(lvl==last-1&&lvl)site(P,p.l1||p.ln*.8,p.l1?.2:.5);
+  if(lvl==last)return;
+  let n=p.n[lvl];if(lvl)n*=clamp(len/(H*p.spread*(lvl>1?.25:.6)),.5,1.2);n=round(n);
+  const t0=lvl?(p.flat?.12:.22):p.clear,off=rr(0,6);
+  for(let i=0;i<n;i++){let u=(i+rr(.1,.9))/n;if(!lvl&&p.whorl)u=(floor(i/p.whorl)+rr(0,.35))/(n/p.whorl);
+   const t=lerp(t0,.985,lvl?u:pow(u,.92)),s=at(P,t);let side;
+   if(lvl&&p.flat){side=V().crossVectors(s.d,UP).normalize().multiplyScalar(i%2?1:-1);side.y+=rr(-.25,.1)}
+   else{const a=off+i*GOLD+rr(-.3,.3)+(p.whorl&&!lvl?i*(2*PI/p.whorl-GOLD)+floor(i/p.whorl)*.5:0),x=perp(s.d),y=V().crossVectors(s.d,x);side=x.multiplyScalar(cos(a)).addScaledVector(y,sin(a))}
+   const ang=((lvl?p.a2:lerp(p.ang[0],p.ang[1],u))+p.angle*(lvl?.4:1)+rr(-8,8))*PI/180;
+   const dir=s.d.clone().multiplyScalar(cos(ang)).addScaledVector(side,sin(ang)).normalize();
+   const l=lvl?(p.leaf=='willow'?H*.36*rr(.55,1.2):len*p.len[lvl-1]*(p.flat?1.15-t:1.15-.65*t)*rr(.75,1.2)):H*p.spread*SHAPE[p.shape](u)*rr(.8,1.15);
+   limb(s.p,dir,l,min(s.r*.78,max(.006,l*p.thick*(lvl>1?.7:1))),lvl+1,s.w,lvl?s.ph:rr(0,6.28))}}
+ const C0=new THREE.Color(color),hsl=C0.getHSL({}),C=new THREE.Color();
+ const tint=(k)=>{C.setHSL((hsl.h+(R()-.5)*vary*.16+1)%1,clamp(hsl.s*rr(.85,1.12),0,1),clamp(hsl.l*rr(1-vary*.35-.1,1+vary*.3+.1),.04,.93));C.multiplyScalar(k);return C};
+ if(p.leaf=='palm'){
+  const P=path(V(0,-.1,0),V(0,1,0),H*.86,p.r,0,0,0);stems.push({P,lvl:0,v:9,lp:0});const e=P[P.length-1],n=round(p.n[0]*(leafy?1:0));
+  for(let i=0;i<n;i++){const u=i/n,a=i*GOLD,el=(lerp(82,-28,pow(u,.8))-p.angle*.6+rr(-6,6))*PI/180,len=H*p.spread*lerp(.75,1.05,sin(PI*min(1,u+.3)))*rr(.9,1.1)*p.ls,w=len*.2;
+   fronds.push({o:e.p,d:V(cos(a)*cos(el),sin(el),sin(a)*cos(el)),len,w,ph:rr(0,6),side:V(-sin(a),0,cos(a)),c:tint(lerp(1.15,.72,u)).clone()})}
+ }else limb(V(0,-.1,0),V(0,1,0),H*(p.shape=='cone'?1:.93),p.r,0,0,0);
+ /* карты, которые заведомо не войдут в бюджет, не считаем */
+ const total=sites.length,f0=min(1,cap/max(1,total)),keep=[];sites.forEach((s,i)=>{s.key=(i*.6180339887)%1;if(s.key<f0){keep.push(s);s.o2=((s.p.x-cc.x)**2+(s.p.z-cc.z)**2)/p.spread**2+((s.p.y-cc.y)*1.6)**2}});keep.sort((a,b)=>b.o2-a.o2);
+ if(leafy)for(const s of keep){
+  const needle=p.leaf=='spruce',hang=p.leaf=='willow',out=s.p.clone().sub(cc);const rel=clamp(Math.hypot(out.x/(H*p.spread*1.1),out.y/(H*.5),out.z/(H*p.spread*1.1)),0,1);out.y*=min(1,p.spread*1.8)**2;out.normalize();out.y=max(out.y,-.45);
+  const d=s.d.clone();const j=needle?.25:hang?.3:p.leaf=='cypress'?.35:.85;d.x+=rr(-j,j);d.y+=rr(-j,j)*.7+(p.leaf=='pine'?.35:0);d.z+=rr(-j,j);if(p.ceil)d.y*=.4;d.normalize();
+  let nn=needle||p.ceil?V(rr(-.35,.35),1,rr(-.35,.35)):V(rr(-1,1),rr(-.2,1),rr(-1,1)).addScaledVector(out,.7);nn.addScaledVector(d,-nn.dot(d)).normalize();
+  const sz=p.ls*rr(.75,1.25);s.d=d;s.nn=nn;s.out=out;s.sz=sz;s.c=tint(lerp(.62,1.12,pow(rel,1.3))).clone()}
+ return{p,stems,fronds,total,f0,sites:leafy&&p.leaf!='palm'?keep:[]}}
+/* сетка под заданный бюджет: сначала толстые ветви, остаток треугольников уходит на листву.
+   Чем меньше карт листвы остаётся, тем они крупнее, и крона не редеет */
+const perp=d=>V().crossVectors(d,abs(d.y)<.95?UP:V(1,0,0)).normalize();
+const at=(P,t)=>{const x=clamp(t,0,1)*(P.length-1),i=min(P.length-2,floor(x)),f=x-i,a=P[i],b=P[i+1];return{p:a.p.clone().lerp(b.p,f),d:a.d.clone().lerp(b.d,f).normalize(),r:lerp(a.r,b.r,f),w:lerp(a.w,b.w,f),ph:a.ph}};
+const SIDES=[[11,5,3,3],[7,4,3,3],[5,3,3,3]],SEGS=[[13,6,3,2],[8,4,2,1],[5,2,1,1]];
+function mesh(sk,budget,lod){
+ const p=sk.p,B={p:[],n:[],u:[],w:[],i:[]},L={p:[],n:[],u:[],w:[],c:[],i:[]};let nb=0,nl=0;
+ const bare=!sk.sites.length,room=bare?budget:budget*.38;let used=0;
+ for(const s of sk.order??=[...sk.stems].sort((a,b)=>b.v-a.v)){
+  const l=s.lvl,m=SIDES[lod][l]+(!l&&p.r>1?5-lod:0),n=SEGS[lod][l]+(p.leaf=='willow'&&l==2&&lod<2?2:0),cost=2*m*n;
+  if(nb&&used+cost>room)break;used+=cost;nb++;
+  const P=[];for(let i=0;i<=n;i++)P.push(at(s.P,l?i/n:pow(i/n,1.35)));
+  const b=B.p.length/3,wr=max(1,round(P[0].r*2*PI/1.3)),lob=p.r>1?7:4;let N=perp(P[0].d),v=0;const G=[];
+  for(const a of P){N.addScaledVector(a.d,-N.dot(a.d)).normalize();const Bn=V().crossVectors(a.d,N),row=[];
+   for(let j=0;j<m;j++){const th=j/m*2*PI;let r=a.r;if(!l){const y=a.p.y;r*=1+p.flare*Math.exp(-y/(p.r*1.6))*(.75+.6*cos(th*lob+s.lp))+.05*sin(th*3+y*1.7)}
+    row.push(a.p.clone().addScaledVector(N,cos(th)*r).addScaledVector(Bn,sin(th)*r))}G.push(row)}
+  for(let i=0;i<=n;i++){if(i)v+=P[i].p.distanceTo(P[i-1].p);for(let j=0;j<=m;j++){const c=G[i][j%m],nn=G[i][(j+1)%m].clone().sub(G[i][(j+m-1)%m]).cross(G[min(n,i+1)][j%m].clone().sub(G[max(0,i-1)][j%m])).normalize();
+   B.p.push(c.x,c.y,c.z);B.n.push(nn.x,nn.y,nn.z);B.u.push(j/m*wr,v/2.6);B.w.push(P[i].w,P[i].ph,0)}}
+  for(let i=0;i<n;i++)for(let j=0;j<m;j++){const a=b+i*(m+1)+j,c=a+m+1;B.i.push(a,a+1,c,a+1,c+1,c)}}
+ const f=min(sk.f0,max(8,(budget-used)/2)/max(1,sk.total)),k=min(3,pow(f,-.5)),hang=p.leaf=='willow',needle=p.leaf=='spruce';
+ sk.sites.forEach(s=>{if(s.key>=f)return;nl++;
+  const sz=s.sz*k,sd=V().crossVectors(s.d,s.nn).multiplyScalar(sz*(hang?.3:.5)),o=s.p.clone().addScaledVector(s.d,-s.sz*(k-1)*.45),b=L.p.length/3;
+  for(const t of[0,1])for(const e of[-1,1]){const x=o.clone().addScaledVector(s.d,t*sz).addScaledVector(sd,e),N=s.nn.clone().multiplyScalar(.35).addScaledVector(s.out,.8).addScaledVector(UP,.25).addScaledVector(sd,e*.3/sz).normalize();
+   L.p.push(x.x,x.y,x.z);L.n.push(N.x,N.y,N.z);L.u.push(e*.5+.5,t);L.w.push(s.w,s.ph,t*s.sz*(needle?.4:1));L.c.push(s.c.r,s.c.g,s.c.b)}
+  L.i.push(b,b+1,b+2,b+1,b+3,b+2)});
+ const m=[7,4,2][lod],step=max(1,ceilN(sk.fronds.length*m*4/max(40,budget-used)));
+ sk.fronds.forEach((s,i)=>{if(i%step)return;nl++;let d=s.d.clone(),o=s.o.clone();const b=L.p.length/3;
+  for(let q=0;q<=m;q++){const t=q/m,up=V().crossVectors(d,s.side).normalize();if(up.y<0)up.negate();
+   for(const e of[-1,0,1]){const x=o.clone().addScaledVector(s.side,e*s.w).addScaledVector(up,-abs(e)*s.w*.45),N=up.clone().addScaledVector(s.side,e*.5).addScaledVector(UP,.3).normalize();
+    L.p.push(x.x,x.y,x.z);L.n.push(N.x,N.y,N.z);L.u.push(e*.5+.5,t);L.w.push(t*t*s.len*.9,s.ph,t*abs(e)*.5);L.c.push(s.c.r,s.c.g,s.c.b)}
+   if(q<m)for(let j=0;j<2;j++){const z=b+q*3+j;L.i.push(z,z+1,z+3,z+1,z+4,z+3)}
+   o.addScaledVector(d,s.len/m);d.y-=(.2-p.droop*.06)*10/m*(1-abs(d.y)*.5);d.normalize()}});
+ const geo=(o,col)=>{const g=new THREE.BufferGeometry(),f=(n,a,k)=>g.setAttribute(n,new THREE.Float32BufferAttribute(a,k));f('position',o.p,3);f('normal',o.n,3);f('uv',o.u,2);f('aW',o.w,3);if(col)f('color',o.c,3);g.setIndex(o.i);g.computeBoundingBox();return g};
+ return{bark:geo(B),leaves:nl?geo(L,1):null,nb,nl,tris:(B.i.length+L.i.length)/3}}
+
+
+/* ───── Материалы: ветер, снег, просвет листвы ───── */
+const U={uT:{value:0},uW:{value:.6},uSnow:{value:0},uSunV:{value:V(0,1,0)},uSunC:{value:new THREE.Color()}};
+/* на листве и траве мягкость теней не видна: берём одну выборку вместо семнадцати */
+const CHEAP=THREE.ShaderChunk.shadowmap_pars_fragment.replace(/SHADOWMAP_TYPE_PCF(_SOFT)?/g,'NO_PCF'),cheap=f=>f.replace('#include <shadowmap_pars_fragment>',CHEAP);
+const windP='uniform float uT,uW;attribute vec3 aW;varying float vUp;\n#include <common>';
+const windV=`#include <begin_vertex>
+ vUp=normal_y;
+ float wa=uT*1.5+aW.y;
+ #ifdef USE_INSTANCING
+ wa+=instanceMatrix[3].x*.7+instanceMatrix[3].z*.4;
+ #endif
+ transformed.x+=uW*position.y*position.y*.0008*(.7+.3*sin(uT*.6)+.35*sin(uT*1.6));
+ transformed+=uW*aW.x*.055*vec3(sin(wa),.4*sin(wa*1.37+1.),cos(wa*.83));
+ transformed+=uW*aW.z*.09*vec3(sin(uT*5.+aW.y*9.+position.x*4.),cos(uT*4.3+position.z*4.),sin(uT*4.7+position.y*4.));`;
+function patch(m,leaf,depth){m.onBeforeCompile=s=>{Object.assign(s.uniforms,U);
+  s.vertexShader=s.vertexShader.replace('#include <common>',windP).replace('#include <begin_vertex>',windV.replace('normal_y',depth?'0.':'normal.y'));
+  let f=s.fragmentShader;
+  if(leaf)f=f.replace('#include <map_fragment>',`#include <map_fragment>
+   {vec2 q=vMapUv*512.;float lod=.5*log2(max(dot(dFdx(q),dFdx(q)),dot(dFdy(q),dFdy(q))));diffuseColor.a*=1.+max(0.,lod)*.28;}`);
+  if(!depth){f=f.replace('#include <common>','uniform float uSnow;uniform vec3 uSunV,uSunC;varying float vUp;\n#include <common>').replace('#include <color_fragment>',`#include <color_fragment>
+   diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.93,.96,1.),smoothstep(${leaf?'.25,.75':'.35,.7'},vUp)*uSnow*${leaf?'.6':'.95'});`);
+   if(leaf)f=cheap(f).replace('#include <normal_fragment_begin>',THREE.ShaderChunk.normal_fragment_begin.replace(/float faceDirection = [^;]+;/,'float faceDirection = 1.0;')).replace('#include <opaque_fragment>',`outgoingLight+=diffuseColor.rgb*uSunC*pow(max(dot(-normalize(vViewPosition),uSunV),0.),3.)*.3;
+   #include <opaque_fragment>`)}
+  s.fragmentShader=f};
+ m.customProgramCacheKey=()=>'tree'+(leaf?1:0)+(depth?1:0);return m}
+const mats={},barkM=t=>mats['b'+t]??=(()=>{const[c,n]=barkTex(t);return patch(new THREE.MeshStandardMaterial({map:c,normalMap:n,roughness:.95}),0,0)})();
+const leafM=t=>mats['l'+t]??=(()=>{const map=leafTex(t),m=patch(new THREE.MeshLambertMaterial({map,vertexColors:true,alphaTest:.45,side:THREE.DoubleSide}),1,0);m.userData.depth=patch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map,alphaTest:.45,side:THREE.DoubleSide}),1,1);return m})();
+const barkDepth=patch(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking}),0,1);
+function params(s){const k=K[s.kind],p={...k,n:[...k.n]};
+ p.h=s.h;p.r=s.r/100;p.curve=k.curve*s.curve;p.clear=s.clear/100;p.spread=s.spread/100;p.n[0]=s.n1;if(p.n[1])p.n[1]=k.n[1]*s.n2;
+ p.angle=s.angle;p.droop=-s.droop;p.wm=s.wig;p.dens=s.dens;p.ls=k.ls*s.size;p.flare=k.flare*s.flare;
+ if(k.leaf=='blossom'&&s.season!='spring')p.leaf='birch';return p}
+const skeleton=(s,seed)=>{const p=params(s);return grow(p,seed,s.dens>0&&(p.ever||s.season!='winter'),s.color,s.vary,s.poly*500)};
+function plant(s,seed,budget,lod){const sk=skeleton(s,seed),g=mesh(sk,budget,lod),o=new THREE.Group();o.add(new THREE.Mesh(g.bark,barkM(sk.p.bark)));if(g.leaves)o.add(new THREE.Mesh(g.leaves,leafM(sk.p.leaf)));o.children.forEach(c=>c.frustumCulled=false);o.userData=g;return o}
+const kill=o=>{o.traverse(c=>c.geometry?.dispose());o.removeFromParent()};
+
+/* ───── Билборд: дерево снимается с 8 сторон в атлас цвета и атлас нормалей ───── */
+const CW=256,CH=512,AW=CW*4,AH=CH*2;let bakeRT=null;
+const bakeM=(map,leaf)=>new THREE.ShaderMaterial({side:leaf?THREE.DoubleSide:THREE.FrontSide,vertexColors:!!leaf,uniforms:{map:{value:map},nrm:{value:0},uSnow:U.uSnow},
+ vertexShader:`varying vec2 u;varying vec3 n,c;varying float up;void main(){u=uv;n=normalMatrix*normal;up=normal.y;c=${leaf?'color':'vec3(1.)'};gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+ fragmentShader:`uniform sampler2D map;uniform float nrm,uSnow;varying vec2 u;varying vec3 n,c;varying float up;void main(){vec4 t=texture2D(map,u);${leaf?'if(t.a<.4)discard;':''}
+  vec3 k=mix(t.rgb*c,vec3(.93,.96,1.),smoothstep(${leaf?'.25,.75':'.35,.7'},up)*uSnow*${leaf?'.6':'.95'});
+  gl_FragColor=nrm>.5?vec4(normalize(n)*.5+.5,1.):vec4(sRGBTransferOETF(vec4(k,1.)).rgb,1.);}`});
+function bake(sk,g){
+ bakeRT??=new THREE.WebGLRenderTarget(AW,AH,{samples:4});
+ const sc=new THREE.Scene(),ms=[bakeM(barkM(sk.p.bark).map,0)];sc.add(new THREE.Mesh(g.bark,ms[0]));if(g.leaves){ms.push(bakeM(leafM(sk.p.leaf).map,1));sc.add(new THREE.Mesh(g.leaves,ms[1]))}
+ const b=g.bark.boundingBox.clone();if(g.leaves)b.union(g.leaves.boundingBox);let R=.1;for(const q of[g.bark,g.leaves])if(q){const a=q.attributes.position.array;for(let i=0;i<a.length;i+=3)R=max(R,a[i]*a[i]+a[i+2]*a[i+2])}R=Math.sqrt(R)*1.01;
+ const H=b.max.y*1.01,cm=new THREE.OrthographicCamera(-R,R,H,0,.1,R*4),out=[],old=ren.getClearColor(new THREE.Color()),oa=ren.getClearAlpha();ren.setClearColor(S.color,0);
+ for(const nrm of[0,1]){ms.forEach(m=>m.uniforms.nrm.value=nrm);
+  for(let i=0;i<8;i++){const a=i*PI/4;cm.position.set(sin(a)*R*2,0,cos(a)*R*2);cm.lookAt(0,0,0);bakeRT.viewport.set(i%4*CW,floor(i/4)*CH,CW,CH);bakeRT.scissor.copy(bakeRT.viewport);bakeRT.scissorTest=true;ren.setRenderTarget(bakeRT);ren.render(sc,cm)}
+  const px=new Uint8Array(AW*AH*4);ren.readRenderTargetPixels(bakeRT,0,0,AW,AH,px);
+  /* пустые пиксели получают средний цвет, иначе на мипах по краю проступает тёмная кайма */
+  let m=[0,0,0],n=0;for(let i=0;i<px.length;i+=4)if(px[i+3]>250){m[0]+=px[i];m[1]+=px[i+1];m[2]+=px[i+2];n++}m=m.map(x=>x/max(1,n));
+  for(let i=0;i<px.length;i+=4){const a=px[i+3]/255;if(a<1){if(a>.3&&!nrm)continue;px[i]=m[0];px[i+1]=m[1];px[i+2]=m[2]}}
+  const t=dataTex(px,AW,AH,!nrm);t.wrapS=t.wrapT=THREE.ClampToEdgeWrapping;out.push(t)}
+ ren.setRenderTarget(null);ren.setClearColor(old,oa);ms.forEach(m=>m.dispose());return{map:out[0],nrm:out[1],W:R*2,H}}
+const quad=new THREE.PlaneGeometry(1,1).translate(0,.5,0);
+function bbMat(a,depth){const m=depth?new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,alphaTest:.4,side:THREE.DoubleSide}):new THREE.MeshLambertMaterial({alphaTest:.4,side:THREE.DoubleSide});
+ m.onBeforeCompile=s=>{Object.assign(s.uniforms,U,{aMap:{value:a.map},aNrm:{value:a.nrm},aSz:{value:new THREE.Vector2(a.W,a.H)}});
+  s.vertexShader=s.vertexShader.replace('#include <common>','uniform float uT,uW;uniform vec2 aSz;varying vec2 q0,q1;varying float qk;varying vec3 bR,bF;\n#include <common>').replace('#include <project_vertex>',`
+   vec3 bc=instanceMatrix[3].xyz;float bs=length(instanceMatrix[0].xyz);bF=cameraPosition-bc;bF.y=0.;bF=normalize(bF);bR=vec3(bF.z,0.,-bF.x);
+   vec3 wp=bc+bR*position.x*aSz.x*bs+vec3(0.,position.y*aSz.y*bs,0.);float by=position.y*aSz.y;
+   wp.x+=uW*by*by*.0008*(.7+.3*sin(uT*.6)+.35*sin(uT*1.6));
+   float fa=(atan(bF.x,bF.z)-atan(-instanceMatrix[0].z,instanceMatrix[0].x))/.7853981634;float f0=floor(fa);qk=smoothstep(.3,.7,fa-f0);
+   float a0=mod(f0+16.,8.),a1=mod(f0+17.,8.);vec2 cu=vec2(uv.x,uv.y*.996+.002);
+   q0=(cu+vec2(mod(a0,4.),floor(a0/4.)))/vec2(4.,2.);q1=(cu+vec2(mod(a1,4.),floor(a1/4.)))/vec2(4.,2.);
+   vec4 mvPosition=viewMatrix*vec4(wp,1.);gl_Position=projectionMatrix*mvPosition;`).replace('#include <worldpos_vertex>','vec4 worldPosition=vec4(wp,1.);');
+  s.fragmentShader=s.fragmentShader.replace('#include <common>','uniform sampler2D aMap,aNrm;uniform vec3 uSunV,uSunC;varying vec2 q0,q1;varying float qk;varying vec3 bR,bF;\n#include <common>').replace('#include <map_fragment>',`
+   vec4 tx=mix(texture2D(aMap,q0),texture2D(aMap,q1),qk);{vec2 q=q0*vec2(${AW}.,${AH}.);float lod=.5*log2(max(dot(dFdx(q),dFdx(q)),dot(dFdy(q),dFdy(q))));tx.a*=1.+clamp(lod,0.,5.)*.22;}
+   diffuseColor=vec4(tx.rgb*.8,tx.a);`);
+  if(!depth)s.fragmentShader=s.fragmentShader.replace('#include <normal_fragment_begin>',`vec3 tn=mix(texture2D(aNrm,q0).xyz,texture2D(aNrm,q1).xyz,qk)*2.-1.;
+   vec3 normal=normalize((viewMatrix*vec4(bR*tn.x+vec3(0.,tn.y,0.)+bF*tn.z,0.)).xyz);vec3 nonPerturbedNormal=normal;`).replace('#include <normal_fragment_maps>','')};
+ m.customProgramCacheKey=()=>'bb'+(depth?1:0);return m}
+
+/* ───── Сцена ───── */
+const view=$('view'),ren=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:false});
+ren.setPixelRatio(min(devicePixelRatio,2));ren.shadowMap.enabled=true;ren.shadowMap.type=THREE.PCFShadowMap;ren.toneMapping=THREE.ACESFilmicToneMapping;maxAniso.v=min(8,ren.capabilities.getMaxAnisotropy());
+view.prepend(ren.domElement);
+const scene=new THREE.Scene(),cam=new THREE.PerspectiveCamera(35,1,.1,900),ctl=new OrbitControls(cam,ren.domElement);
+ctl.enableDamping=true;ctl.maxPolarAngle=PI*.52;ctl.minDistance=1.5;ctl.maxDistance=140;ctl.autoRotateSpeed=.8;
+scene.fog=new THREE.Fog(0xffffff,50,230);
+const sun=new THREE.DirectionalLight(),hemi=new THREE.HemisphereLight();sun.castShadow=true;sun.shadow.mapSize.set(1024,1024);sun.shadow.bias=-.0006;sun.shadow.normalBias=.04;sun.shadow.autoUpdate=false;scene.add(sun,sun.target,hemi);
+const skyU={a:{value:new THREE.Color()},b:{value:new THREE.Color()},s:{value:new THREE.Color()},d:{value:V()}};
+const sky=new THREE.Mesh(new THREE.SphereGeometry(600,16,8),new THREE.ShaderMaterial({side:THREE.BackSide,depthWrite:false,fog:false,uniforms:skyU,vertexShader:'varying vec3 v;void main(){v=position;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',fragmentShader:`varying vec3 v;uniform vec3 a,b,s,d;void main(){vec3 n=normalize(v);float h=max(n.y,0.);vec3 c=mix(b,a,pow(h,.8));float k=max(dot(n,d),0.);c+=s*(pow(k,6.)*.18+pow(k,900.)*3.);gl_FragColor=vec4(c,1.);
+#include <colorspace_fragment>
+}`}));scene.add(sky);
+const gd=new Uint8Array(128*128*4);for(let i=0;i<128*128;i++){const v=min(255,195+fbm(i%128/128,floor(i/128)/128,8,8)*60);gd.set([v,v,v,255],i*4)}
+const gt=dataTex(gd,128,128,1);gt.repeat.set(50,50);
+const groundM=new THREE.MeshLambertMaterial({map:gt}),ground=new THREE.Mesh(new THREE.CircleGeometry(400,24).rotateX(-PI/2),groundM);ground.receiveShadow=true;scene.add(ground);
+const bl=new THREE.BufferGeometry();bl.setAttribute('position',new THREE.Float32BufferAttribute([-.03,0,0,.03,0,0,0,1,.2],3));bl.setAttribute('normal',new THREE.Float32BufferAttribute([0,1,0,0,1,0,0,1,0],3));bl.setAttribute('color',new THREE.Float32BufferAttribute([.6,.6,.6,.6,.6,.6,1.2,1.2,1.1],3));
+const grassM=new THREE.MeshLambertMaterial({side:THREE.DoubleSide,vertexColors:true});grassM.onBeforeCompile=s=>{Object.assign(s.uniforms,U);s.vertexShader=s.vertexShader.replace('#include <common>','uniform float uT,uW;\n#include <common>').replace('#include <begin_vertex>','#include <begin_vertex>\nvec3 ip=instanceMatrix[3].xyz;transformed.xz+=position.y*position.y*uW*.25*vec2(sin(uT*2.+ip.x*.6),cos(uT*1.7+ip.z*.6));');s.fragmentShader=cheap(s.fragmentShader).replace('#include <normal_fragment_begin>',THREE.ShaderChunk.normal_fragment_begin.replace(/float faceDirection = [^;]+;/,'float faceDirection = 1.0;'))};
+const GN=14000,grass=new THREE.InstancedMesh(bl,grassM,GN);{const R=rng(9),o=new THREE.Object3D(),c=new THREE.Color();for(let i=0;i<GN;i++){const r=26*pow(R(),.62),a=R()*7,s=(.16+R()*.26)*(1.1-r/30);o.position.set(cos(a)*r,0,sin(a)*r);o.rotation.set((R()-.5)*.5,R()*7,(R()-.5)*.5);o.scale.set(s*3,s,s);o.updateMatrix();grass.setMatrixAt(i,o.matrix);const k=.75+R()*.5;grass.setColorAt(i,c.setRGB(k,k,k*.9))}}
+grass.renderOrder=5;ground.renderOrder=6;sky.renderOrder=7;grass.receiveShadow=true;grass.frustumCulled=false;scene.add(grass);
+const man=new THREE.Group();{const m=new THREE.MeshLambertMaterial({color:0xb8441a}),a=(g,x,y)=>{const o=new THREE.Mesh(g,m);o.position.set(x,y,0);o.castShadow=true;man.add(o)};a(new THREE.SphereGeometry(.12,16,12),0,1.68);a(new THREE.CapsuleGeometry(.19,.4,6,14),0,1.17);for(const s of[-1,1]){a(new THREE.CapsuleGeometry(.08,.68,4,10),s*.1,.42);a(new THREE.CapsuleGeometry(.055,.5,4,10),s*.27,1.12)}}man.visible=false;scene.add(man);
+
+/* ───── Состояние и интерфейс ───── */
+const SL=[['Оптимизация'],['poly','Бюджет LOD0',1,60,1,' тыс. △'],['trees','Деревьев в роще',10,1500,10,''],['Ствол'],['h','Высота',2,32,.5,' м'],['r','Радиус у земли',5,250,1,' см'],['curve','Изгиб',0,3,.05,'×'],['flare','Корневые наплывы',0,2.5,.05,'×'],
+['Ветви'],['clear','Начало кроны',2,92,1,' %'],['spread','Ширина кроны',5,90,1,' %'],['n1','Главных ветвей',3,160,1,''],['n2','Густота побегов',.2,2,.05,'×'],['angle','Наклон ветвей',-45,45,1,'°'],['droop','Обвисание',-2,3,.05,''],['wig','Извилистость',0,3,.05,'×'],
+['Листва'],['dens','Густота',0,2,.05,'×'],['size','Размер',.4,2,.05,'×'],['vary','Разброс оттенков',0,1,.01,''],
+['Сцена'],['wind','Ветер',0,2.5,.05,''],['time','Время суток',5,21,.25,' ч']];
+const SE={spring:'Весна',summer:'Лето',autumn:'Осень',winter:'Зима'};
+const calm=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const leafCol=(k,s)=>K[k].col[s]||K[k].col.summer;
+const vary0=(k,s)=>k=='sakura'&&s=='spring'?.12:s=='autumn'?.6:.3;
+const fresh=(kind,o={})=>{const k=K[kind],season=k.season||'summer';return{kind,seed:1204,season,h:k.h,r:round(k.r*100),curve:1,flare:1,clear:round(k.clear*100),spread:round(k.spread*100),n1:k.n[0],n2:1,angle:0,droop:0,wig:1,dens:1,size:1,vary:vary0(kind,season),wind:calm?0:.6,time:10,poly:12,trees:400,color:leafCol(kind,season),...o}};
+function clean(o){const s=fresh(K[o?.kind]?o.kind:'oak');for(const[k,,a,b]of SL)if(b!==undefined&&o?.[k]!=null&&Number.isFinite(+o[k]))s[k]=clamp(+o[k],a,b);if(SE[o?.season])s.season=o.season;if(/^#[0-9a-f]{6}$/i.test(o?.color))s.color=o.color;if(Number.isFinite(+o?.seed))s.seed=abs(floor(+o.seed))%1e6;return s}
+let saved=null;try{saved=JSON.parse(localStorage.getItem('treegen'))}catch{}
+let S=saved?clean(saved):fresh('oak'),hist=[JSON.stringify(S)],hi=0,isGrove=false,need=true;
+$('kinds').innerHTML=Object.entries(K).map(([k,v])=>`<button data-k="${k}"><canvas width="144" height="144"></canvas>${v.name}</button>`).join('');
+$('seasons').innerHTML=Object.entries(SE).map(([k,v])=>`<button data-s="${k}">${v}</button>`).join('');
+$('sliders').innerHTML=SL.map(a=>a.length==1?`<h2>${a[0]}</h2>${a[0]=='Ствол'?'<label for="seed">Номер экземпляра (seed)<span></span></label><input id="seed" type="number" min="0" max="999999">':a[0]=='Оптимизация'?'<div class="seg" id="lods"></div><p id="lodinfo"></p>':a[0]=='Листва'?'<label for="color">Цвет<input id="color" type="color"></label>':''}`:`<label for="s-${a[0]}">${a[1]}<output id="o-${a[0]}"></output><input type="range" id="s-${a[0]}" min="${a[2]}" max="${a[3]}" step="${a[4]}"></label>`).join('');
+$('lods').innerHTML=['Авто','LOD0','LOD1','LOD2','Билборд'].map((n,i)=>`<button data-l="${i-1}" aria-pressed="${!i}">${n}</button>`).join('');
+const fmt=(x,u,k)=>k=='time'?`${floor(x)}:${String(round(x%1*60)).padStart(2,'0')}`:String(+x.toFixed(2)).replace('.',',')+u;
+function ui(){for(const[k,,a,b,,u]of SL)if(b!==undefined){$('s-'+k).value=S[k];$('o-'+k).textContent=fmt(S[k],u,k)}
+ $('seed').value=S.seed;$('color').value=S.color;document.querySelectorAll('[data-k]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.k==S.kind));document.querySelectorAll('[data-s]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.s==S.season));
+ $('bUndo').disabled=hi<1;$('bRedo').disabled=hi>=hist.length-1;if(document.activeElement!=$('json'))$('json').value=JSON.stringify(S,null,1)}
+const store=()=>{try{localStorage.setItem('treegen',JSON.stringify(S))}catch{}};
+function commit(){const j=JSON.stringify(S);if(j!=hist[hi]){hist=hist.slice(max(0,hi-80),hi+1);hist.push(j);hi=hist.length-1}store();ui()}
+const cl=(a,b,t)=>new THREE.Color(a).lerp(new THREE.Color(b),t);
+function light(){
+ const x=(S.time-5)/16,el=max(.07,sin(PI*x)*1.05),az=lerp(-1.1,2.3,x),hi=clamp((el-.07)/.6,0,1),d=V(sin(az)*cos(el),sin(el),cos(az)*cos(el));
+ const ext=S.h*(isGrove?2.6:1)+4,c=sun.shadow.camera;c.left=-ext;c.right=ext;c.top=ext;c.bottom=-ext;c.near=1;c.far=260;c.updateProjectionMatrix();
+ sun.target.position.set(0,S.h*.4,0);sun.position.copy(sun.target.position).addScaledVector(d,120);sun.userData.d=d;
+ sun.color.copy(cl('#ff8a45','#fff0d8',hi));sun.intensity=lerp(2.2,3.6,hi);const w=S.season=='winter';
+ const hor=cl('#f3b98c',w?'#dfe8ee':'#c3dbe6',hi),zen=cl('#5a74a8',w?'#8fb0cc':'#2f7fd0',hi);hemi.color.copy(cl('#9fb0d8','#cfe4f5',hi));hemi.groundColor.set(w?'#a9b4c0':'#6b6a45');hemi.intensity=lerp(2,2.5,hi);
+ skyU.a.value.copy(zen);skyU.b.value.copy(hor);skyU.s.value.copy(sun.color);skyU.d.value.copy(d);scene.fog.color.copy(hor);U.uSunC.value.copy(sun.color).multiplyScalar(sun.intensity);
+ const gc={spring:'#7f9a4c',summer:'#6d8743',autumn:'#94854a',winter:'#e6edf2'}[S.season];groundM.color.set(gc);grassM.color.copy(cl(gc,'#ffffff',w?.2:.06));U.uSnow.value=w?1:0;U.uW.value=S.wind;need=true}
+/* ───── Варианты, инстансинг и выбор LOD ───── */
+let VS=[],spots=[],forced=-1,quick=false,wireOn=false;const LODK=[1,.35,.12],CUTS=[.62,.42,.33];
+const num=n=>round(n).toLocaleString('ru-RU');
+function inst(g,m,d,cap,shadow){const o=new THREE.InstancedMesh(g,m,cap);o.customDepthMaterial=d;o.castShadow=true;o.receiveShadow=shadow;o.frustumCulled=false;o.count=0;scene.add(o);return o}
+function lodMeshes(sk,l,cap){const g=mesh(sk,S.poly*1000*LODK[l],l),lm=leafM(sk.p.leaf);return{g,ms:[inst(g.bark,barkM(sk.p.bark),barkDepth,cap,true),...(g.leaves?[inst(g.leaves,lm,lm.userData.depth,cap,true)]:[])]}}
+const dropL=l=>l.ms.forEach(m=>{m.removeFromParent();m.geometry.dispose();m.dispose()});
+function dropV(v){v.lods.forEach(dropL);if(v.bb){v.bb.removeFromParent();v.bb.dispose();v.bb.material.dispose();v.bb.customDepthMaterial.dispose();v.atlas.map.dispose();v.atlas.nrm.dispose()}}
+function variant(seed,cap){const sk=skeleton(S,seed),v={sk,lods:[0,1,2].map(l=>lodMeshes(sk,l,cap))};v.atlas=bake(sk,v.lods[0].g);v.bb=inst(quad,bbMat(v.atlas,0),bbMat(v.atlas,1),cap,false);return v}
+function plantSpots(){spots=[{x:0,z:0,s:1,v:0,m:new THREE.Matrix4()}];if(!isGrove)return;
+ const R=rng(S.seed+5),w=max(S.h*S.spread/100*1.5,S.h*.3),w2=w*w,o=new THREE.Object3D();let r1=w*2;
+ for(let i=0,miss=0;spots.length<=S.trees&&i<60000;i++){const a=R()*2*PI,r=Math.sqrt(lerp(w2,r1*r1,R())),x=cos(a)*r,z=sin(a)*r;
+  if((z>r*.45&&r<S.h*4)||spots.some(q=>(q.x-x)**2+(q.z-z)**2<w2)){if(++miss>12){r1+=w*.4;miss=0}continue}
+  const s=.75+R()*.4;o.position.set(x,0,z);o.rotation.y=R()*6.28;o.scale.setScalar(s);o.updateMatrix();spots.push({x,z,s,v:spots.length%3,m:o.matrix.clone()})}}
+function build(fast){
+ if(fast&&VS.length){const v=VS[0];dropL(v.lods[0]);v.sk=skeleton(S,S.seed);v.lods[0]=lodMeshes(v.sk,0,spots.length);quick=true}
+ else{quick=false;light();VS.forEach(dropV);plantSpots();VS=(isGrove?[0,1,2]:[0]).map(i=>variant(S.seed+i*17,spots.length))}
+ man.position.set(S.r/100*2+1.4,0,S.r/100+.8);light();wire();assign();
+ $('lodinfo').textContent=quick?'Пересчитываю LOD…':'△ '+VS[0].lods.map((l,i)=>`LOD${i}: ${num(l.g.tris)}`).join(' · ')+' · билборд: 2'}
+const fru=new THREE.Frustum(),pm=new THREE.Matrix4(),sph=new THREE.Sphere();let used=[0,0,0,0],mainL=0;
+const order=[];
+function assign(){cam.updateMatrixWorld();fru.setFromProjectionMatrix(pm.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse));
+ const all=VS.map(v=>[...v.lods.map(l=>l.ms),[v.bb]]);all.flat(2).forEach(m=>m.count=0);used=[0,0,0,0];
+ const t=2*Math.tan(cam.fov*PI/360),near=S.h*2.6+4;
+ /* ближние деревья первыми: дальние за ними отсекаются по глубине */
+ order.length=0;spots.forEach((q,i)=>order.push([i,(q.x-cam.position.x)**2+(q.z-cam.position.z)**2]));order.sort((a,b)=>a[1]-b[1]);
+ for(const[i]of order){const q=spots[i],h=S.h*q.s;sph.center.set(q.x,h*.5,q.z);sph.radius=h*max(.6,S.spread/100+.35);
+  if(i&&Math.hypot(q.x,q.z)>near&&!fru.intersectsSphere(sph))continue;
+  const f=h/(max(.1,cam.position.distanceTo(sph.center)-(S.spread/100)*h*.5)*t);let l=CUTS.findIndex(c=>f>c);if(l<0)l=3;
+  if(!i){if(forced>=0)l=forced;if(quick)l=0;mainL=l}
+  used[l]++;for(const m of all[q.v][l])m.setMatrixAt(m.count++,q.m)}
+ all.forEach(v=>v.forEach((l,k)=>l.forEach(m=>m.renderOrder=k)));VS.forEach(v=>v.bb.castShadow=mainL==3);
+ all.flat(2).forEach(m=>{m.instanceMatrix.needsUpdate=true;m.visible=m.count>0});need=true}
+function wire(){for(const m of Object.values(mats))m.wireframe=wireOn;need=true}
+function fit(){const g=VS[0].lods[0].g,b=g.bark.boundingBox.clone();if(g.leaves)b.union(g.leaves.boundingBox);const h=b.max.y,w=max(b.max.x,-b.min.x,b.max.z,-b.min.z)*2,t=Math.tan(cam.fov*PI/360),D=max(h*.6/t,w*.56/t/cam.aspect)+w*.2;
+ ctl.target.set(0,h*.47,0);cam.position.set(D*.32,h*.36+1,D*.95);cam.lookAt(ctl.target);assign()}
+let dirty=false,idle=0;const full=()=>{clearTimeout(idle);if(quick||dirty){dirty=false;build()}},later=()=>{dirty=true;clearTimeout(idle);idle=setTimeout(full,220)};
+document.querySelectorAll('[data-l]').forEach(b=>b.onclick=()=>{forced=+b.dataset.l;document.querySelectorAll('[data-l]').forEach(x=>x.setAttribute('aria-pressed',x==b));assign()});
+document.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{S=fresh(b.dataset.k,{seed:S.seed,wind:S.wind,time:S.time,poly:S.poly,trees:S.trees});build();fit();commit()});
+document.querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>{S.season=b.dataset.s;S.color=leafCol(S.kind,S.season);S.vary=vary0(S.kind,S.season);build();commit()});
+for(const[k,,a,b,,u]of SL)if(b!==undefined){const e=$('s-'+k);e.oninput=()=>{S[k]=+e.value;$('o-'+k).textContent=fmt(S[k],u,k);k=='wind'||k=='time'?light():later()};e.onchange=commit}
+$('color').oninput=e=>{S.color=e.target.value;later()};$('color').onchange=commit;
+$('seed').onchange=e=>{S.seed=abs(floor(+e.target.value||0))%1e6;build();commit()};
+$('bNew').onclick=()=>{S.seed=floor(Math.random()*1e6);build();commit()};
+const go=d=>{if(!hist[hi+d])return;hi+=d;const k=S.kind;S=clean(JSON.parse(hist[hi]));build();if(k!=S.kind)fit();store();ui()};
+$('bUndo').onclick=()=>go(-1);$('bRedo').onclick=()=>go(1);
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.code=='KeyZ'&&!/TEXTAREA|number/.test(e.target.tagName+e.target.type)){e.preventDefault();go(e.shiftKey?1:-1)}});
+$('bReset').onclick=()=>{S=fresh(S.kind,{seed:S.seed});build();fit();commit()};
+const tog=(id,f)=>$(id).onclick=()=>{const v=$(id).getAttribute('aria-pressed')!='true';$(id).setAttribute('aria-pressed',v);f(v)};
+tog('tGrove',v=>{isGrove=v;pr=min(devicePixelRatio,2);ren.setPixelRatio(pr);size();build()});tog('tSpin',v=>ctl.autoRotate=v);tog('tWire',v=>{wireOn=v;wire()});tog('tMan',v=>{man.visible=v;need=true});$('tFit').onclick=fit;
+const note=t=>$('note').textContent=t;
+$('bCopy').onclick=async()=>{const t=JSON.stringify(S,null,1);$('json').value=t;try{await navigator.clipboard.writeText(t);note('Параметры скопированы.')}catch{$('json').select();note('Нажмите Ctrl+C, чтобы скопировать выделенный текст.')}};
+$('bApply').onclick=()=>{try{const o=JSON.parse($('json').value);S=clean(o);build();fit();$('json').blur();commit();note('Параметры применены.')}catch{note('Не удалось прочитать текст: нужен JSON, полученный кнопкой «Скопировать».')}};
+
+/* ───── Экспорт ───── */
+let dl=null;const hosted=!!window.claude?.use;
+if(hosted){$('bGlb').disabled=$('bPng').disabled=true;claude.use('downloads').then(d=>{dl=d;if(d)$('bGlb').disabled=$('bPng').disabled=false;else{$('saves').hidden=true;$('saves').style.display='none';note('Сохранение файлов в этом окне недоступно.')}})}
+async function save(filename,blob){
+ if(!hosted){const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=filename;a.click();return note('Файл сохранён.')}
+ try{await dl.save({filename,data:blob});note(`Готово: ${filename}`)}catch(e){note(e?.code=='declined'?'Сохранение отменено.':'Не удалось сохранить файл. Попробуйте ещё раз.')}}
+async function glb(){full();const{GLTFExporter}=await import('three/addons/exporters/GLTFExporter.js'),{zipSync}=await import('three/addons/libs/fflate.module.js');
+ const v=VS[0],name=`${S.kind}-${S.seed}`,files={},ex=new GLTFExporter();
+ const put=async(f,list)=>{const o=new THREE.Group();o.name=f;for(const[n,g,m]of list){const c=g.clone();c.deleteAttribute('aW');const q=new THREE.Mesh(c,new THREE.MeshStandardMaterial({name:n,map:m.map,normalMap:m.normalMap||null,roughness:.9,metalness:0,vertexColors:!!m.vertexColors,alphaTest:m.alphaTest,side:m.side}));q.name=n;o.add(q)}files[f+'.glb']=new Uint8Array(await ex.parseAsync(o,{binary:true}))};
+ for(let i=0;i<3;i++)await put(`${name}_LOD${i}`,v.lods[i].ms.map((m,j)=>[j?'leaves':'bark',m.geometry,m.material]));
+ /* крест из двух плоскостей: виды 0° и 90° из атласа */
+ const{W,H,map}=v.atlas,g=new THREE.BufferGeometry(),P=[],T=[],I=[];[0,2].forEach((k,n)=>{for(const[x,y]of[[0,0],[1,0],[0,1],[1,1]]){const X=(x-.5)*W;P.push(n?0:X,y*H,n?-X:0);T.push((x+k)/4,y/2)}const b=n*4;I.push(b,b+1,b+2,b+1,b+3,b+2)});
+ g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(Array(8).fill([0,1,0]).flat(),3));g.setAttribute('uv',new THREE.Float32BufferAttribute(T,2));g.setIndex(I);
+ await put(name+'_Billboard',[['billboard',g,{map,alphaTest:.4,side:THREE.DoubleSide}]]);
+ return[name,new Blob([zipSync(files,{level:6})],{type:'application/zip'}),files]}
+$('bGlb').onclick=async()=>{note('Собираю модель…');try{const[f,z]=await glb();await save(f+'.zip',z)}catch(e){console.error(e);note('Не удалось собрать модель.')}};
+$('bPng').onclick=()=>{ren.render(scene,cam);ren.domElement.toBlob(b=>save(`${S.kind}-${S.seed}.png`,b))};
+
+/* ───── Кадр ───── */
+const size=()=>{const w=view.clientWidth,h=view.clientHeight;if(!w||!h)return;ren.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix()};
+size();build();fit();ui();$('msg').remove();
+const roV=new ResizeObserver(()=>{size();assign();draw()});roV.observe(view);
+let T=0,prev=performance.now();
+function draw(){U.uT.value=T;U.uSunV.value.copy(sun.userData.d).transformDirection(cam.matrixWorldInverse);sky.position.copy(cam.position);ren.render(scene,cam)}
+let frame=0,acc=0,cnt=0,pr=ren.getPixelRatio();
+ren.setAnimationLoop(now=>{const ms=now-prev,dt=min(.1,ms/1000);prev=now;T+=dt;
+ if(dirty){dirty=false;build(true)}
+ if(ctl.update(dt))assign();
+ if(!need&&S.wind==0)return;need=false;
+ if(frame++%3==0)sun.shadow.needsUpdate=true;draw();
+ if(ms<200){acc+=ms;cnt++}
+ if(cnt>=40){const f=acc/cnt;acc=cnt=0;const i=ren.info.render,l=VS[0].lods[mainL];
+  $('stats').textContent=`Дерево: ${num(l?l.g.tris:2)} △ (${l?'LOD'+mainL:'билборд'}). Кадр: ${num(i.triangles)} △, вызовов ${i.calls}, ${round(1000/f)} к/с`+(isGrove?`. LOD0/1/2/билборд: ${used.join('/')}`:'');
+  /* не хватает скорости: снижаем плотность пикселей */
+  if(f>30&&pr>.75){pr=max(.75,pr*.85);ren.setPixelRatio(pr);size();need=true}}});
+/* миниатюры рисует сам генератор */
+const ts=new THREE.Scene(),tc=new THREE.PerspectiveCamera(28,1,.1,200),tl=new THREE.DirectionalLight(0xfff0d8,3.6);tl.position.set(4,7,6);ts.add(tl,new THREE.HemisphereLight(0xcfe4f5,0x6b6a45,2));ts.background=new THREE.Color('#c3dbe0');
+const thumb=k=>{const s=fresh(k),o=plant(s,1204,5000,1),b=new THREE.Box3().union(o.userData.bark.boundingBox).union(o.userData.leaves.boundingBox),h=b.max.y,w=max(b.max.x-b.min.x,b.max.z-b.min.z),D=max(h,w)*.56/Math.tan(14*PI/180)+w*.3;
+ tc.position.set(0,h*.5,D);tc.lookAt(0,h*.5,0);ts.add(o);const sn=U.uSnow.value,pr=ren.getPixelRatio();U.uSnow.value=0;U.uW.value=0;const c=document.querySelector(`[data-k=${k}] canvas`),z=min(144,ren.domElement.width,ren.domElement.height);
+ ren.setViewport(0,0,z/pr,z/pr);ren.setScissor(0,0,z/pr,z/pr);ren.setScissorTest(true);ren.render(ts,tc);c.getContext('2d').drawImage(ren.domElement,0,ren.domElement.height-z,z,z,0,0,144,144);
+ ren.setScissorTest(false);ren.setViewport(0,0,view.clientWidth,view.clientHeight);U.uSnow.value=sn;U.uW.value=S.wind;kill(o);draw()};
+window.treegen={THREE,glb,ren,scene,sun,cam,ctl,build,get S(){return S},get VS(){return VS},get used(){return used}};
+for(const k in K){await new Promise(r=>setTimeout(r,30));thumb(k)}
+}catch(e){console.error(e);const m=$('msg');if(m)m.textContent='Не удалось запустить 3D. Проверьте, что в браузере включён WebGL и есть доступ к сети, затем обновите страницу.'}
+</script>
+</body></html>
